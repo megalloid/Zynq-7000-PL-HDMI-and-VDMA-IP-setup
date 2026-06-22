@@ -1,0 +1,4 @@
+bootargs=console=tty0 console=ttyPS0,115200 earlycon fbcon=font:VGA8x16,12x22 root=/dev/mmcblk0p2 rootwait rw
+load_dtb_addr=0x2A00000
+load_kernel_addr=0x3000000
+uenvcmd=mmc rescan; fatload mmc 0 ${load_kernel_addr} uImage; fatload mmc 0 ${load_dtb_addr} zynq-mini-revb.dtb; bootm ${load_kernel_addr} - ${load_dtb_addr}

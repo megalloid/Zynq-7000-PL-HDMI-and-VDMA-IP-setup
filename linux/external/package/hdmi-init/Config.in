@@ -1,0 +1,13 @@
+config BR2_PACKAGE_HDMI_INIT
+	bool "hdmi-init (Zynq Mini HDMI VDMA/VTC bring-up)"
+	default y
+	help
+	  Userspace утилита для инициализации HDMI pipeline в PL Zynq Mini Rev.B.
+	  Через /dev/mem mmap программирует AXI VDMA (MM2S) и Video Timing
+	  Controller (VTC) под 800x600@60 RGB888, после чего simple-framebuffer
+	  Linux'а начинает отображаться на HDMI выходе.
+
+	  Запускается S05hdmi-init из /etc/init.d сразу после монтирования
+	  rootfs.
+
+	  https://github.com/megalloid/hdmi-over-pl

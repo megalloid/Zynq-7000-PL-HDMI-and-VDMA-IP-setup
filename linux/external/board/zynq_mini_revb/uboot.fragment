@@ -1,0 +1,39 @@
+# U-Boot fragment (SD boot), совместим с zynq_mini_oled
+
+CONFIG_TOOLS_LIBCRYPTO=y
+CONFIG_TOOLS_FIT_SIGNATURE=y
+
+CONFIG_OF_EMBED=y
+# CONFIG_OF_BOARD ожидает что SPL/bootloader передал адрес DTB в r2.
+# При запуске U-Boot напрямую через JTAG это не работает → отключаем,
+# DTB будет встроен в бинарник через OF_EMBED.
+# CONFIG_OF_BOARD is not set
+
+CONFIG_USE_BOOTCOMMAND=y
+CONFIG_BOOTDELAY=1
+# При JTAG-загрузке через xsct/boot_uboot.tcl uImage и DTB уже лежат в DDR
+# (0x3000000, 0x2A00000). Сначала пробуем bootm из RAM (iminfo проверит
+# валидность header'а), при отсутствии — обычный SD путь.
+CONFIG_BOOTCOMMAND="if iminfo 0x03000000; then echo 'Boot from RAM'; bootm 0x03000000 - 0x02A00000; fi; mmc rescan; mmc dev 0; if fatload mmc 0 0x100000 uEnv.txt 10000; then env import -t 0x100000 10000; if test -n \"$uenvcmd\"; then run uenvcmd; fi; fi; fatload mmc 0 0x3000000 uImage; fatload mmc 0 0x2A00000 zynq-mini-revb.dtb; bootm 0x3000000 - 0x2A00000"
+
+CONFIG_FS_FAT=y
+CONFIG_CMD_FAT=y
+CONFIG_FAT_WRITE=y
+CONFIG_FS_EXT4=y
+CONFIG_CMD_EXT2=y
+CONFIG_CMD_EXT4=y
+CONFIG_LEGACY_IMAGE_FORMAT=y
+CONFIG_CMD_BOOTM=y
+CONFIG_CMD_MMC=y
+CONFIG_SYS_PROMPT="zynq-mini> "
+
+# Сырая UART-печать с самого start.S (через printascii). Работает ДО полной
+# инициализации UART driver. Незаменимо при отладке зависаний SPL/U-Boot.
+# SKIP_INIT=y — UART уже сконфигурирован FSBL/ps7_init, не трогать.
+CONFIG_DEBUG_UART=y
+CONFIG_DEBUG_UART_ZYNQ=y
+CONFIG_DEBUG_UART_BASE=0xE0001000
+CONFIG_DEBUG_UART_CLOCK=100000000
+CONFIG_DEBUG_UART_ANNOUNCE=y
+CONFIG_DEBUG_UART_SKIP_INIT=y
+CONFIG_SPL_DEBUG_UART=y

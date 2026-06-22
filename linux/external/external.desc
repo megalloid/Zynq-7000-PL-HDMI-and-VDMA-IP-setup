@@ -1,0 +1,2 @@
+name: ZYNQ_MINI_HDMI
+desc: ZYNQ MINI Rev B — HDMI PL framebuffer + board support (Buildroot BR2_EXTERNAL)

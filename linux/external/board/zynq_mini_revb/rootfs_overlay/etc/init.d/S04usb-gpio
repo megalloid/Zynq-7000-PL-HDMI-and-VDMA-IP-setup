@@ -1,0 +1,13 @@
+#!/bin/sh
+# Ранний init: VBUS + USB PHY reset до S05hdmi-init и getty.
+
+case "$1" in
+	start)
+		if [ -x /usr/bin/usb-gpio-init.sh ]; then
+			/usr/bin/usb-gpio-init.sh && echo "OK" || echo "FAIL"
+		fi
+		;;
+	stop) ;;
+	*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

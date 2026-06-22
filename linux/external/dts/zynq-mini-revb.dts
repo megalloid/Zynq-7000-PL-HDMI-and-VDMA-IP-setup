@@ -1,0 +1,193 @@
+/dts-v1/;
+
+#include "zynq-7000.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "ZYNQ MINI Rev B (HDMI console over PL)";
+	compatible = "user,zynq-mini-revb", "xlnx,zynq-7000";
+
+	aliases {
+		ethernet0 = &gem0;
+		serial0   = &uart1;
+		spi0      = &qspi;
+	};
+
+	chosen {
+		/* tty0 = framebuffer console (HDMI), ttyPS0 = UART debug
+		 * printk.time=1     — таймштамп [sec.us] перед каждой строкой
+		 * printk_caller=1   — добавить [CPU# T<pid>] (требует CONFIG_PRINTK_CALLER)
+		 * initcall_debug    — kernel печатает время выполнения каждого initcall
+		 * loglevel=7        — показывать KERN_DEBUG и выше
+		 * ignore_loglevel   — не давать userspace задавить лог через /proc/sys/kernel/printk
+		 */
+		bootargs = "console=tty0 console=ttyPS0,115200 earlycon fbcon=font:VGA8x16,12x22 root=/dev/mmcblk0p2 rootwait rw printk.time=1 printk_caller=1 initcall_debug loglevel=7 ignore_loglevel";
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x20000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * Framebuffer для HDMI вывода (800x600 RGB888, ~1.4 MiB, выровнено
+		 * до 2 MiB). Адрес 0x1E000000 = 480 MiB — конец DDR, не конфликтует
+		 * с u-boot (~0x04000000), kernel (0x03000000), DTB (0x02A00000)
+		 * и SPL_LOAD_FIT_ADDRESS (0x10000000) при JTAG-load.
+		 * no-map => Linux не использует эту память для своих нужд.
+		 */
+		framebuffer_mem: framebuffer@1e000000 {
+			reg = <0x1e000000 0x00200000>;
+			no-map;
+		};
+	};
+};
+
+&uart1 {
+	status = "okay";
+	bootph-all;            /* нужно для DM serial в SPL */
+	u-boot,dm-pre-reloc;   /* legacy marker */
+};
+
+/* clkc/slcr U-Boot тоже использует в pre-reloc, помечаем */
+&clkc { bootph-all; u-boot,dm-pre-reloc; };
+&slcr { bootph-all; u-boot,dm-pre-reloc; };
+&sdhci0 { bootph-all; u-boot,dm-pre-reloc; };
+&amba   { bootph-all; u-boot,dm-pre-reloc; };
+
+&sdhci0 {
+	status = "okay";
+	bus-width = <4>;
+	/* TF1 socket на Zynq Mini Rev.B не имеет линий CD/WP/POWER */
+	xlnx,has-cd = <0x0>;
+	xlnx,has-power = <0x0>;
+	xlnx,has-wp = <0x0>;
+	broken-cd;
+	disable-wp;
+};
+
+&gem0 {
+	/*
+	 * Явно ставим xlnx,zynq-gem первым — без этого macb-driver в
+	 * xlnx_rebase_v6.1 matches "cdns,gem"/«cdns,zynq-gem" но почему-то
+	 * не подхватывает MACB_CAPS_GIGABIT_MODE_AVAILABLE,
+	 * и phylink не добавляет RGMII в supported_interfaces ⇒
+	 * "Could not attach PHY (-22)".
+	 */
+	compatible = "xlnx,zynq-gem", "cdns,zynq-gem", "cdns,gem";
+	status = "okay";
+	/* OUI 00:0a:35 — Xilinx. Фиксированный MAC. */
+	local-mac-address = [00 0a 35 01 02 03];
+	phy-mode = "rgmii-id";
+	phy-handle = <&ethernet_phy>;
+
+	ethernet_phy: ethernet-phy@1 {
+		reg = <1>;
+		device_type = "ethernet-phy";
+	};
+};
+
+&usb0 {
+	status = "okay";
+	dr_mode = "host";
+	usb-phy = <&usb_phy0>;
+};
+
+/*
+ * USB host на Zynq Mini Rev.B требует два GPIO от PS:
+ *   MIO 7  — USBPHY_nRSET (active-low reset USB3320C), PCW_USB0_RESET в Vivado
+ *   MIO 9  — USBCP_EN (VBUS power-switch на host разъёме)
+ * Без HIGH на этих линиях root-hub есть, но периферия не enumerate'ится.
+ */
+&gpio0 {
+	usb0_phy_reset {
+		gpio-hog;
+		gpios = <7 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb0-phy-reset";
+	};
+
+	usb0_vbus_en {
+		gpio-hog;
+		gpios = <9 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb-vbus-en";
+	};
+};
+
+&qspi {
+	status = "okay";
+	is-dual = <0>;
+	num-cs = <1>;
+	flash@0 {
+		compatible = "winbond,w25q128", "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <100000000>;
+	};
+};
+
+&clkc {
+	ps-clk-frequency = <33333333>;
+	fclk-enable = <0xf>;
+};
+
+/ {
+	usb_phy0: usb-phy {
+		compatible = "usb-nop-xceiv";
+		#phy-cells = <0>;
+	};
+
+	amba_pl: amba_pl@0 {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * AXI I2C-master в PL (для EDID-канала HDMI, опционально).
+		 * Драйвер custom, в mainline нет — оставлен на будущее;
+		 * Linux пройдёт мимо, не вызывая ошибок.
+		 */
+		i2c_pl: i2c@43c00000 {
+			compatible = "user,i2c-master-axi-1.0";
+			reg = <0x43c00000 0x10000>;
+			interrupt-parent = <&intc>;
+			interrupts = <0 29 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clkc 15>;
+			clock-names = "axi";
+			clock-frequency = <100000>;
+			input-clock-frequency = <50000000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
+		 * Simple-framebuffer для fbcon. Пиксельный клок 40 МГц
+		 * (800x600@60) фиксирован MMCM в PL — динамика не нужна.
+		 * VDMA (0x43c10000) и VTC (0x43c20000) программируются userspace
+		 * утилитой /usr/bin/hdmi-init из init.d (см. S05hdmi-init),
+		 * после чего этот буфер начинает отображаться на HDMI.
+		 *
+		 * format = "r8g8b8" => DRM_FORMAT_RGB888, в памяти порядок [B,G,R].
+		 * Xilinx v_axi4s_vid_out читает tdata[7:0]=R — для цветных пикселей
+		 * получаем swap R↔B, но для console-текста (черный/белый/серый)
+		 * это не видно.
+		 */
+		fb_hdmi: framebuffer@1e000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x1e000000 0x001c2000>;
+			width = <800>;
+			height = <600>;
+			stride = <2400>;
+			format = "r8g8b8";
+		};
+	};
+};

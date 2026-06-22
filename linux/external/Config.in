@@ -1,0 +1,5 @@
+menu "ZYNQ MINI Rev B (HDMI + PL)"
+
+source "$BR2_EXTERNAL_ZYNQ_MINI_HDMI_PATH/package/hdmi-init/Config.in"
+
+endmenu

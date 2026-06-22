@@ -1,0 +1,32 @@
+#!/bin/sh
+# Запускает hdmi-init для программирования VDMA+VTC в PL Zynq Mini Rev.B.
+# Выполняется ДО S40network/S99* — чтобы fbcon (на simple-framebuffer) сразу
+# начал отображаться на HDMI и пользователь видел весь процесс загрузки.
+
+do_start() {
+    # Сначала пробуем C-бинарь (быстрее, с верлогом)
+    if [ -x /usr/bin/hdmi-init ] && /usr/bin/hdmi-init -v 2>/dev/null; then
+        echo "  C-binary OK"
+    elif [ -x /usr/bin/hdmi-init.sh ]; then
+        # Fallback: shell версия через busybox devmem
+        /usr/bin/hdmi-init.sh 2>&1 | sed 's/^/  /'
+    else
+        echo "S05hdmi-init: ни /usr/bin/hdmi-init, ни hdmi-init.sh не найдены"
+        return 1
+    fi
+    # Обязательно активируем fb0 + привязка fbcon к нему (на случай если в
+    # ранней boot фазе simplefb инициализировался позже).
+    [ -c /dev/fb0 ] && echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null
+    for v in /sys/class/vtconsole/vtcon*; do
+        if grep -q "frame buffer device" "${v}/name" 2>/dev/null; then
+            echo 1 > "${v}/bind" 2>/dev/null
+        fi
+    done
+}
+
+case "$1" in
+    start) printf "Starting HDMI pipeline: "; do_start && echo "OK" || echo "FAIL" ;;
+    stop)  ;;
+    *)     echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0
